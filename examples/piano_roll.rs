@@ -1297,20 +1297,30 @@ fn register_natives(
     // same name (typically because the script reuses the name
     // literal in code that runs every tick) are silently
     // skipped.
+    //
+    // A string literal loads as a rodata `KStr`. `Value::as_str`
+    // accepts only `StaticStr`, so resolve either form through
+    // the arena.
     let name_state = last_song_name.clone();
-    vm.register_native_closure(
+    vm.register_native_with_ctx_closure(
         "host::song_name",
-        Box::new(move |args: &[Value]| -> Result<Value, VmError> {
-            let name = args[0].as_str().ok_or_else(|| {
-                VmError::TypeError(format!("host::song_name expected Text, got {:?}", args[0]))
-            })?;
+        move |ctx, args: &[Value]| -> Result<Value, VmError> {
+            let name = args[0]
+                .as_str_with_arena(ctx.arena)
+                .map_err(|_| VmError::NativeError("host::song_name: stale KStr".into()))?
+                .ok_or_else(|| {
+                    VmError::TypeError(format!(
+                        "host::song_name expected Text, got {}",
+                        args[0].type_name()
+                    ))
+                })?;
             let mut last = name_state.lock().unwrap();
             if last.as_deref() != Some(name) {
                 println!("[ song name: {} ]", name);
                 *last = Some(name.to_string());
             }
             Ok(Value::Unit)
-        }),
+        },
     );
 }
 
